@@ -30,6 +30,11 @@ public:
 	//! The set of functions. The overloads are immutable and shared with every function bound from them - use
 	//! ApplyToFunctions() to change them.
 	vector<shared_ptr<const T>> functions;
+	//! Raises the error of a call that no overload accepts, in place of the generic one; returning leaves the
+	//! generic one
+	void (*no_match_error)(optional_ptr<ClientContext> context, const FunctionSet<T> &functions,
+	                       const vector<LogicalType> &arguments,
+	                       const vector<pair<Identifier, LogicalType>> &named_arguments) = nullptr;
 
 public:
 	auto AddFunction(T function) & -> FunctionSet<T> & {

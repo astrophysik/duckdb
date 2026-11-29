@@ -73,8 +73,8 @@ static auto SplitArguments(vector<pair<Identifier, unique_ptr<Expression>>> argu
 	return {std::move(regular_args), std::move(keyword_args)};
 }
 
-static int64_t ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
-                                const LogicalType &target) {
+int64_t FunctionOverloads::ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
+                                            const LogicalType &target) {
 	if (context) {
 		return CastFunctionSet::ImplicitCastCost(*context, source, target);
 	}
@@ -232,7 +232,7 @@ static bool IsParameterType(optional_ptr<ClientContext> context, const FunctionS
 		if (type == argument) {
 			return true;
 		}
-		if (list && type.HasAlias() && ImplicitCastCost(context, argument, type) >= 0) {
+		if (list && type.HasAlias() && FunctionOverloads::ImplicitCastCost(context, argument, type) >= 0) {
 			return true;
 		}
 	}
@@ -342,6 +342,9 @@ vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> context,
 		best_function = f_idx;
 	}
 	if (!best_function.IsValid()) {
+		if (functions.no_match_error) {
+			functions.no_match_error(context, functions, arguments, named_arguments);
+		}
 		// no matching function was found, throw an error
 		vector<string> candidates;
 		Identifier catalog_name;

@@ -32,6 +32,10 @@ struct SortedAggregateStateOrder {
 //! call. Free-standing so that callers without a ClientContext - which only limits the set of implicit casts
 //! considered, can select overloads too.
 struct FunctionOverloads {
+	//! Cost of an implicit cast from source to target as overload selection prices it, -1 if there is none
+	DUCKDB_API static int64_t ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
+	                                           const LogicalType &target);
+
 	//! Cost of calling this overload with the given arguments, or an invalid index if it does not match
 	DUCKDB_API static optional_idx Cost(optional_ptr<ClientContext> context, const SimpleFunction &func,
 	                                    const vector<LogicalType> &arguments,
