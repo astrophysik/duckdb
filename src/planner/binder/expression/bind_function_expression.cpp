@@ -205,6 +205,63 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 	return result;
 }
 
+bool IsListLiteral(const ParsedExpression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
+		return false;
+	}
+	auto &function = expr.Cast<FunctionExpression>();
+	return !function.IsOperator() && function.GetQualifiedName().Schema().empty() &&
+	       function.FunctionName() == "list_value";
+}
+
+bool IsLambdaArgument(const FunctionArgument &argument) {
+	return ExpressionBinder::HoldsLambda(argument.GetExpression());
+}
+
+//! Whether the call passes a lambda, or a list literal holding one, where an overload of the function takes a lambda
+//! source, at the parameter's position or by its name, and no overload that takes a lambda there can take the call by
+//! its positions and names
+bool TakesLambdaSource(ClientContext &context, const FunctionExpression &function,
+                       const ScalarFunctionCatalogEntry &func) {
+	auto &args = function.GetArguments();
+	if (std::none_of(args.begin(), args.end(), IsLambdaArgument)) {
+		return false;
+	}
+	vector<LogicalType> positional;
+	vector<pair<Identifier, LogicalType>> named;
+	for (auto &arg : args) {
+		if (arg.HasName()) {
+			named.emplace_back(arg.GetName(), LogicalType::UNKNOWN);
+		} else {
+			positional.emplace_back(LogicalType::UNKNOWN);
+		}
+	}
+	const auto source_type = FunctionSignature::LambdaSourceType();
+	bool source = false;
+	for (idx_t i = 0; i < args.size(); i++) {
+		if (!IsLambdaArgument(args[i])) {
+			continue;
+		}
+		for (auto &overload : func.functions.functions) {
+			auto &signature = overload->GetSignature();
+			const auto index = args[i].HasName() ? signature.GetParameterIndexByName(args[i].GetName())
+			                   : i < signature.GetPositionalParameterCount() ? optional_idx(i)
+			                                                                 : optional_idx();
+			if (!index.IsValid()) {
+				continue;
+			}
+			auto &type = signature.GetParameter(index.GetIndex()).GetType();
+			if (type == source_type) {
+				source = true;
+			} else if (type.id() == LogicalTypeId::LAMBDA &&
+			           FunctionOverloads::Cost(context, *overload, positional, named).IsValid()) {
+				return false;
+			}
+		}
+	}
+	return source;
+}
+
 constexpr const char *DEPRECATED_LAMBDA_ARROW =
     "Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, "
     "i.e., lambda x, i: x + i.\n"
@@ -217,6 +274,44 @@ void ExpressionBinder::VerifyLambdaSyntax(ClientContext &context, LambdaSyntaxTy
 	    Settings::Get<LambdaSyntaxSetting>(context) != LambdaSyntax::ENABLE_SINGLE_ARROW) {
 		throw BinderException(DEPRECATED_LAMBDA_ARROW);
 	}
+}
+
+bool ExpressionBinder::HoldsLambda(const ParsedExpression &expr) {
+	if (expr.GetExpressionClass() == ExpressionClass::LAMBDA) {
+		return true;
+	}
+	if (!IsListLiteral(expr)) {
+		return false;
+	}
+	for (auto &element : expr.Cast<FunctionExpression>().GetArguments()) {
+		if (HoldsLambda(element.GetExpression())) {
+			return true;
+		}
+	}
+	return false;
+}
+
+unique_ptr<Expression> ExpressionBinder::BindLambdaSource(unique_ptr<ParsedExpression> &expr, idx_t depth,
+                                                          ErrorData &error) {
+	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		VerifyLambdaSyntax(context, lambda.GetLambdaSyntaxType());
+		return make_uniq<BoundConstantExpression>(
+		    Value(lambda.ToString()).WithType(FunctionSignature::LambdaSourceType()));
+	}
+	auto &list = expr->Cast<FunctionExpression>();
+	vector<unique_ptr<Expression>> elements;
+	for (auto &element : list.GetArgumentsMutable()) {
+		auto &child = element.GetExpressionMutable();
+		elements.push_back(HoldsLambda(*child) ? BindLambdaSource(child, depth, error)
+		                                       : BindChild(child, depth, error));
+		if (!elements.back()) {
+			return nullptr;
+		}
+	}
+	FunctionBinder function_binder(binder);
+	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), "list_value", std::move(elements), false,
+	                                          &binder);
 }
 
 BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
@@ -351,6 +446,30 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 
 	switch (func.get().type) {
 	case CatalogType::SCALAR_FUNCTION_ENTRY: {
+		auto &scalar = func.get().Cast<ScalarFunctionCatalogEntry>();
+		if (TakesLambdaSource(context, function, scalar)) {
+			vector<pair<Identifier, unique_ptr<Expression>>> arguments;
+			ErrorData error;
+			for (auto &arg : function.GetArgumentsMutable()) {
+				auto child = IsLambdaArgument(arg) ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
+				                                   : BindChild(arg.GetExpressionMutable(), depth, error);
+				if (!child) {
+					return BindResult(std::move(error));
+				}
+				if (!arg.GetName().empty()) {
+					child->SetAlias(arg.GetName());
+				}
+				arguments.emplace_back(arg.GetName(), std::move(child));
+			}
+			FunctionBinder function_binder(binder);
+			auto result =
+			    function_binder.BindScalarFunction(scalar, std::move(arguments), error, function.IsOperator(), &binder);
+			if (!result) {
+				error.AddQueryLocation(function);
+				error.Throw();
+			}
+			return BindResult(std::move(result));
+		}
 		auto child = function.IsLambdaFunction();
 		if (child) {
 			auto syntax_type = child->Cast<LambdaExpression>().GetLambdaSyntaxType();

@@ -427,6 +427,9 @@ public:
 	void SetRecordResult() {
 		record_result = true;
 	}
+	//! The type of a parameter that receives a lambda argument as its source text, so that the function can bind the
+	//! lambda later, against a type it only learns then
+	DUCKDB_API static LogicalType LambdaSourceType();
 
 private:
 	vector<FunctionParameter> parameters;

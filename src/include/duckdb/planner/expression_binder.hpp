@@ -162,6 +162,8 @@ public:
 	static void QualifyColumnNames(HavingBinder &having_binder, unique_ptr<ParsedExpression> &expr);
 
 	static void VerifyLambdaSyntax(ClientContext &context, LambdaSyntaxType syntax_type);
+	//! Whether the expression is a lambda, or a list literal holding one at any depth
+	static bool HoldsLambda(const ParsedExpression &expr);
 
 	//! Create the qualifier that resolves names against this binder's scope, with this binder's hooks
 	virtual unique_ptr<ColumnQualifier> CreateColumnQualifier();
@@ -378,6 +380,9 @@ protected:
 
 	BindResult TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
 	                               const LambdaSyntaxType syntax_type);
+	//! Binds a lambda as its source text, a value of FunctionSignature::LambdaSourceType(), and a list literal as a
+	//! list whose lambdas are bound so
+	unique_ptr<Expression> BindLambdaSource(unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error);
 
 	virtual void ThrowIfUnnestInLambda(const ColumnBinding &column_binding);
 
