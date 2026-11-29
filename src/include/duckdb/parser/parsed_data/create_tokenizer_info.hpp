@@ -35,6 +35,7 @@ struct CreateTokenizerInfo : public CreateInfo {
 	uint64_t features = 0;
 	string config;
 	string definition;
+	unique_ptr<ParsedExpression> parsed_definition;
 	case_insensitive_map_t<unique_ptr<ParsedExpression>> parsed_options;
 	named_parameter_map_t options;
 

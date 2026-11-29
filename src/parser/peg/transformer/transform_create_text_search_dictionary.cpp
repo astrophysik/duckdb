@@ -17,7 +17,8 @@ unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionaryState
 	                                                                      : OnCreateConflict::ERROR_ON_CONFLICT;
 
 	auto &expr_pr = list_pr.Child<ListParseResult>(6);
-	info->definition = transformer.Transform<unique_ptr<ParsedExpression>>(expr_pr.GetChild(1))->ToString();
+	info->parsed_definition = transformer.Transform<unique_ptr<ParsedExpression>>(expr_pr.GetChild(1));
+	info->definition = info->parsed_definition->ToString();
 	transformer.ClearParameters();
 
 	auto &with_opt = expr_pr.Child<OptionalParseResult>(2);
