@@ -254,6 +254,36 @@ static bool IsPriced(const FunctionSignature &signature, bool aliased_argument, 
 	return false;
 }
 
+//! Suggests the closest parameter name for the first named argument that no overload accepts
+template <class T>
+static string UnknownNamedArgumentHint(const FunctionSet<T> &functions,
+                                       const vector<pair<Identifier, LogicalType>> &named_arguments) {
+	for (auto &named_argument : named_arguments) {
+		bool accepted = false;
+		vector<string> names;
+		for (auto &function : functions.functions) {
+			auto &signature = function->GetSignature();
+			if (signature.GetKwargs() || signature.GetParameterIndexByName(named_argument.first).IsValid()) {
+				accepted = true;
+				break;
+			}
+			for (auto &param : signature.GetParameters()) {
+				if (!param.IsVariadic() && param.HasDefaultValue()) {
+					names.push_back(param.GetName().GetIdentifierName());
+				}
+			}
+		}
+		if (accepted) {
+			continue;
+		}
+		const auto closest = StringUtil::TopNJaroWinkler(names, named_argument.first, 1);
+		if (!closest.empty()) {
+			return StringUtil::Format("\nDid you mean \"%s\"?", closest[0]);
+		}
+	}
+	return string();
+}
+
 template <class T>
 vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> context, const Identifier &name,
                                             const FunctionSet<T> &functions, const vector<LogicalType> &arguments,
@@ -307,6 +337,10 @@ vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> context,
 		}
 		error = ErrorData(BinderException::NoMatchingFunction(catalog_name, schema_name, name, arguments,
 		                                                      named_arguments, candidates));
+		const auto hint = UnknownNamedArgumentHint(functions, named_arguments);
+		if (!hint.empty()) {
+			error = ErrorData(error.Type(), error.RawMessage() + hint);
+		}
 		return candidate_functions;
 	}
 	candidate_functions.push_back(best_function.GetIndex());
@@ -606,11 +640,15 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 			}
 		}
 		string candidate_list;
+		vector<string> candidate_names;
 		for (auto &candidate : candidates) {
 			candidate_list += "    " + candidate.first + " " + candidate.second + "\n";
+			candidate_names.push_back(candidate.first);
 		}
-		throw BinderException("Invalid named parameter %s for function %s\n%s", named_argument.first,
-		                      name.GetIdentifierName(),
+		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
+		const auto suggestion = closest.empty() ? string() : StringUtil::Format("Did you mean \"%s\"?\n", closest[0]);
+		throw BinderException("Invalid named parameter %s for function %s\n%s%s", named_argument.first,
+		                      name.GetIdentifierName(), suggestion,
 		                      candidate_list.empty() ? "Function does not accept any named parameters."
 		                                             : "Candidates:\n" + candidate_list);
 	}
