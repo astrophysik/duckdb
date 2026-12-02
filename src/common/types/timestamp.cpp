@@ -129,13 +129,13 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 			zone_pos++;
 		}
 		const bool spaced = zone_pos > pos;
+		const bool sign = zone_pos < len && (str[zone_pos] == '+' || str[zone_pos] == '-');
 		if (zone_pos < len && str[zone_pos] == 'Z' &&
 		    (!spaced || zone_pos + 1 == len || StringUtil::CharacterIsSpace(str[zone_pos + 1]))) {
 			// skip a "Z" at the end (as per the ISO8601 specs)
 			pos = zone_pos + 1;
 			has_offset = true;
-		} else if ((!spaced || (zone_pos < len && (str[zone_pos] == '+' || str[zone_pos] == '-'))) &&
-		           Timestamp::TryParseUTCOffset(str, zone_pos, len, hh, mm, ss, false)) {
+		} else if ((!spaced || sign) && Timestamp::TryParseUTCOffset(str, zone_pos, len, hh, mm, ss, false)) {
 			pos = zone_pos;
 			const int64_t delta =
 			    hh * Interval::MICROS_PER_HOUR + mm * Interval::MICROS_PER_MINUTE + ss * Interval::MICROS_PER_SEC;
@@ -143,6 +143,8 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 				return TimestampCastResult::ERROR_RANGE;
 			}
 			has_offset = true;
+		} else if (sign) {
+			return TimestampCastResult::ERROR_INCORRECT_FORMAT;
 		} else {
 			// Parse a time zone: / [A-Za-z0-9/_]+/
 			if (str[pos++] != ' ') {
@@ -292,27 +294,30 @@ static bool TryParsePostgresUTCOffset(const char *str, idx_t &pos, idx_t len, in
 	if (digits == 0) {
 		return false;
 	}
+	int hours = number;
+	int minutes = 0;
+	int seconds = 0;
 	if (digits > 2) {
-		hh = sign * (number / 100);
-		mm = sign * (number % 100);
-		pos = curpos;
-		return true;
-	}
-	hh = sign * number;
-	if (curpos < len && str[curpos] == ':') {
+		hours = number / 100;
+		minutes = number % 100;
+	} else if (curpos < len && str[curpos] == ':') {
 		curpos++;
-		if (read_digits(2, mm) == 0) {
+		if (read_digits(2, minutes) == 0) {
 			return false;
 		}
-		mm *= sign;
 		if (curpos < len && str[curpos] == ':') {
 			curpos++;
-			if (read_digits(2, ss) == 0) {
+			if (read_digits(2, seconds) == 0) {
 				return false;
 			}
-			ss *= sign;
 		}
 	}
+	if (hours > 15 || minutes >= 60 || seconds >= 60) {
+		return false;
+	}
+	hh = sign * hours;
+	mm = sign * minutes;
+	ss = sign * seconds;
 	pos = curpos;
 	return true;
 }
