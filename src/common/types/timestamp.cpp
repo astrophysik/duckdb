@@ -33,16 +33,10 @@ static idx_t TimestampTimeLength(const char *str, idx_t len) {
 	return suffix_pos;
 }
 
-static bool TryCutEra(const char *str, idx_t &len, bool &bc) {
-	auto end = len;
-	while (end > 0 && StringUtil::CharacterIsSpace(str[end - 1])) {
-		end--;
-	}
-	if (end < 3 || !StringUtil::CharacterIsSpace(str[end - 3]) || !Date::TryParseEra(str + end - 2, 2, bc)) {
-		return false;
-	}
-	len = end - 3;
-	return true;
+static bool DateTookEra(const char *str, idx_t pos) {
+	bool bc = false;
+	return pos >= 3 && (str[pos - 1] == ')' ||
+	                    (StringUtil::CharacterIsSpace(str[pos - 3]) && Date::TryParseEra(str + pos - 2, 2, bc)));
 }
 
 // timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for time
@@ -62,7 +56,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 		*nanos = 0;
 	}
 	bool bc = false;
-	TryCutEra(str, len, bc);
+	const bool cut_era = Date::TryCutEra(str, len, bc);
 	switch (Date::TryConvertDate(str, len, pos, date, has_offset, false, strict)) {
 	case DateCastResult::ERROR_INCORRECT_FORMAT:
 		return TimestampCastResult::ERROR_INCORRECT_FORMAT;
@@ -71,17 +65,17 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(const char *str, idx_t len,
 	default:
 		break;
 	}
-	if (bc) {
-		int32_t year, month, day;
-		if (!date.IsFinite()) {
+	if (cut_era && DateTookEra(str, pos)) {
+		return TimestampCastResult::ERROR_INCORRECT_FORMAT;
+	}
+	if (bc && !has_offset) {
+		switch (Date::TryConvertToBC(date)) {
+		case DateCastResult::ERROR_INCORRECT_FORMAT:
 			return TimestampCastResult::ERROR_INCORRECT_FORMAT;
-		}
-		Date::Convert(date, year, month, day);
-		if (year <= 0) {
-			return TimestampCastResult::ERROR_INCORRECT_FORMAT;
-		}
-		if (!Date::TryFromDate(1 - year, month, day, date)) {
+		case DateCastResult::ERROR_RANGE:
 			return TimestampCastResult::ERROR_RANGE;
+		default:
+			break;
 		}
 	}
 	if (pos == len) {

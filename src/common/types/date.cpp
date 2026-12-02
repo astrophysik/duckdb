@@ -213,6 +213,27 @@ bool Date::TryParseEra(const char *buf, idx_t len, bool &bc) {
 	return bc || (first == 'a' && second == 'd');
 }
 
+bool Date::TryCutEra(const char *buf, idx_t &len, bool &bc) {
+	auto end = len;
+	while (end > 0 && StringUtil::CharacterIsSpace(buf[end - 1])) {
+		end--;
+	}
+	if (end < 3 || !StringUtil::CharacterIsSpace(buf[end - 3]) || !TryParseEra(buf + end - 2, 2, bc)) {
+		return false;
+	}
+	len = end - 3;
+	return true;
+}
+
+DateCastResult Date::TryConvertToBC(date_t &date) {
+	int32_t year, month, day;
+	Date::Convert(date, year, month, day);
+	if (year <= 0) {
+		return DateCastResult::ERROR_INCORRECT_FORMAT;
+	}
+	return Date::TryFromDate(1 - year, month, day, date) ? DateCastResult::SUCCESS : DateCastResult::ERROR_RANGE;
+}
+
 DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date_t &result, bool &special, bool strict,
                                     bool canonical) {
 	canonical = canonical || strict;
