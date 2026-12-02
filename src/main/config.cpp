@@ -378,11 +378,11 @@ void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) 
 }
 
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
+	auto option = DBConfig::GetOptionByName(name);
 	if (is_user_config) {
 		// for user config we just set the option in the `user_options`
-		options.user_options[name] = value;
+		options.user_options[option ? Identifier(option->name) : name] = value;
 	}
-	auto option = DBConfig::GetOptionByName(name);
 	if (option) {
 		SetOption(*option, value);
 		return;

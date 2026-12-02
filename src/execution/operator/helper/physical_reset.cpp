@@ -27,10 +27,11 @@ static bool CanResetAt(const ExtensionOption &option, SetScope effective_scope) 
 	       !(option.default_scope == SetScope::SESSION && effective_scope == SetScope::LOCAL);
 }
 
-static bool ResetToStartValue(ClientContext &context, const Identifier &name, SetScope effective_scope) {
+static bool ResetToStartValue(ClientContext &context, const Identifier &name, const Identifier &key,
+                              SetScope effective_scope) {
 	auto &start_values = effective_scope == SetScope::GLOBAL ? DBConfig::GetConfig(context).options.user_options
 	                                                         : ClientConfig::GetConfig(context).session_defaults;
-	auto entry = start_values.find(name);
+	auto entry = start_values.find(key);
 	if (entry == start_values.end()) {
 		return false;
 	}
@@ -48,7 +49,7 @@ void PhysicalReset::ResetExtensionVariable(ClientContext &context, DBConfig &con
 		throw InvalidInputException("parameter \"%s\" is global and cannot be reset inside a transaction",
 		                            extension_option.description);
 	}
-	if (ResetToStartValue(context, name, effective_scope)) {
+	if (ResetToStartValue(context, name, name, effective_scope)) {
 		return;
 	}
 
@@ -85,7 +86,7 @@ void PhysicalReset::ResetExtensionVariable(ClientContext &context, DBConfig &con
 void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
                                 const char *name, SetScope variable_scope) {
 	config.CheckLock(option.name);
-	if (ResetToStartValue(context, Identifier(name), variable_scope)) {
+	if (ResetToStartValue(context, Identifier(name), Identifier(option.name), variable_scope)) {
 		return;
 	}
 
