@@ -27,7 +27,7 @@ static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t
 	int hh = 0;
 	int mm = 0;
 	int ss = 0;
-	if (has_offset && buf[pos] == 'Z') {
+	if (has_offset && (buf[pos] == 'Z' || buf[pos] == 'z')) {
 		pos++;
 	} else if (has_offset && !Timestamp::TryParseUTCOffset(buf, pos, len, hh, mm, ss, false)) {
 		return false;
@@ -37,6 +37,20 @@ static bool TryParseOffsetSuffix(const char *buf, idx_t len, idx_t &pos, int32_t
 	offset = ((hh * Interval::MINS_PER_HOUR) + mm) * Interval::SECS_PER_MINUTE + ss;
 	if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
 		return false;
+	}
+	return OnlySpaceRemains(buf, len, pos);
+}
+
+static bool TrySkipZoneName(const char *buf, idx_t len, idx_t &pos) {
+	const auto start = pos;
+	while (pos < len && StringUtil::CharacterIsSpace(buf[pos])) {
+		pos++;
+	}
+	if (pos == start || pos == len || !StringUtil::CharacterIsAlpha(buf[pos])) {
+		return false;
+	}
+	while (pos < len && Timestamp::CharacterIsTimeZone(buf[pos])) {
+		pos++;
 	}
 	return OnlySpaceRemains(buf, len, pos);
 }
@@ -220,11 +234,14 @@ bool Time::TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &resul
 	if (!TryParseMeridiem(buf, len, pos, result)) {
 		return false;
 	}
-	// a TIME drops a UTC offset, as the TIMESTAMP cast does; a strict parse has already rejected one
+	const auto suffix = pos;
 	int32_t offset;
 	bool has_offset;
 	if (!TryParseOffsetSuffix(buf, len, pos, offset, has_offset)) {
-		return false;
+		pos = suffix;
+		if (!TrySkipZoneName(buf, len, pos)) {
+			return false;
+		}
 	}
 	return result.value <= Interval::MICROS_PER_DAY;
 }
