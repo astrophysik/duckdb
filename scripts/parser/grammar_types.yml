@@ -1490,6 +1490,7 @@ CatalogType:
     - CommentIndex
     - CommentSchema
     - CommentType
+    - CommentDomain
     - CommentColumn
     - TableOrView
     - SetSchemaEntryType
