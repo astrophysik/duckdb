@@ -3,7 +3,9 @@
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
+#include "duckdb/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/window_function_catalog_entry.hpp"
+#include "duckdb/common/extension_type_info.hpp"
 #include "duckdb/common/limits.hpp"
 #include "duckdb/common/type_visitor.hpp"
 #include "duckdb/execution/expression_executor.hpp"
@@ -1346,7 +1348,8 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 			bindings[index] = {target};
 			return;
 		}
-		if (it->second.back() == target) {
+		if (it->second.back() == target &&
+		    ExtensionTypeInfo::GetCatalogOid(it->second.back()) == ExtensionTypeInfo::GetCatalogOid(target)) {
 			// already bound to the same type
 			return;
 		}
@@ -1355,7 +1358,8 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 		LogicalType result;
 		if (LogicalType::TryGetMaxLogicalType(context, it->second.back(), target, result)) {
 			// Type unification was successful
-			if (it->second.back() != result) {
+			if (it->second.back() != result ||
+			    ExtensionTypeInfo::GetCatalogOid(it->second.back()) != ExtensionTypeInfo::GetCatalogOid(result)) {
 				// update the binding
 				it->second.push_back(target);
 				it->second.push_back(std::move(result)); // Push the new promoted type
@@ -1694,6 +1698,9 @@ FunctionBinder::ResolveFunction(shared_ptr<const ScalarFunction> function_p, vec
 	}
 
 	HandleCollations(context, bound_function, bound_function.GetProperties(), arguments);
+	if (!ExtensionTypeInfo::GetBaseOid(function.GetReturnType()).IsValid()) {
+		bound_function.SetReturnType(TypeCatalogEntry::WithoutDomain(bound_function.GetReturnType()));
+	}
 	bound_function.SetLogicalReturnType(bound_function.GetReturnType());
 
 	// check if we need to add casts to the children
@@ -1777,6 +1784,9 @@ FunctionBinder::ResolveFunction(shared_ptr<const AggregateFunction> function_p,
 	}
 
 	CheckTemplateTypesResolved(bound_function);
+	if (!ExtensionTypeInfo::GetBaseOid(function.GetReturnType()).IsValid()) {
+		bound_function.SetReturnType(TypeCatalogEntry::WithoutDomain(bound_function.GetReturnType()));
+	}
 	bound_function.SetLogicalReturnType(bound_function.GetReturnType());
 
 	// check if we need to add casts to the children
@@ -1866,6 +1876,9 @@ FunctionBinder::ResolveFunction(shared_ptr<const WindowFunction> function_p, vec
 	}
 
 	CheckTemplateTypesResolved(bound_function);
+	if (!ExtensionTypeInfo::GetBaseOid(function.GetReturnType()).IsValid()) {
+		bound_function.SetReturnType(TypeCatalogEntry::WithoutDomain(bound_function.GetReturnType()));
+	}
 	for (idx_t i = 0; i < argument_types.size() && i < bound_function.GetArguments().size(); i++) {
 		if (!argument_types[i].IsComplete() && bound_function.GetArguments()[i].IsComplete()) {
 			logical_arguments[i] = bound_function.GetArguments()[i];

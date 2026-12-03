@@ -1126,6 +1126,12 @@ static bool TryCombineViaImplicitCast(LogicalTypeResolver &logical_type_resolver
 static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                                          const LogicalType &right, LogicalType &result) {
 	auto &optional_context = logical_type_resolver.context;
+	// a domain and a different type combine through their base types
+	auto has_domain = ExtensionTypeInfo::GetBaseOid(left).IsValid() || ExtensionTypeInfo::GetBaseOid(right).IsValid();
+	if (has_domain && ExtensionTypeInfo::GetCatalogOid(left) != ExtensionTypeInfo::GetCatalogOid(right)) {
+		return logical_type_resolver.Operation(TypeCatalogEntry::WithoutDomain(left),
+		                                       TypeCatalogEntry::WithoutDomain(right), result);
+	}
 	// with a context, check all combine rules, including ones registered by extensions
 	// without one, check only the built-in rules
 	bool success;

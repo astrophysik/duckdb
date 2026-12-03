@@ -1,4 +1,7 @@
+#include "duckdb/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "duckdb/common/extension_type_info.hpp"
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
 #include "duckdb/planner/operator/logical_projection.hpp"
@@ -9,14 +12,36 @@
 
 namespace duckdb {
 
+//! Whether a value of the source type has to be checked against a domain of the target type to take it
+static bool TakesDomain(const LogicalType &source, const LogicalType &target) {
+	if (!TypeCatalogEntry::ContainsDomain(target)) {
+		return false;
+	}
+	return source != target || !TypeCatalogEntry::ContainsDomain(source) ||
+	       ExtensionTypeInfo::GetCatalogOid(source) != ExtensionTypeInfo::GetCatalogOid(target);
+}
+
 // Optionally push a PROJECTION operator
 unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const vector<LogicalType> &source_types,
                                                                const vector<LogicalType> &target_types,
                                                                unique_ptr<LogicalOperator> op) {
 	D_ASSERT(op);
 	D_ASSERT(source_types.size() == target_types.size());
+	bool takes_domain = false;
+	for (idx_t i = 0; i < target_types.size(); i++) {
+		takes_domain = takes_domain || TakesDomain(source_types[i], target_types[i]);
+	}
+	auto needs_cast = [&](idx_t i) {
+		return source_types[i] != target_types[i] || TakesDomain(source_types[i], target_types[i]);
+	};
+	auto add_cast = [&](unique_ptr<Expression> expr, idx_t i) {
+		if (TakesDomain(source_types[i], target_types[i])) {
+			return DomainConstraints::AddCastToType(context, this, std::move(expr), target_types[i]);
+		}
+		return BoundCastExpression::AddCastToType(context, std::move(expr), target_types[i]);
+	};
 	auto node = op.get();
-	if (source_types == target_types) {
+	if (source_types == target_types && !takes_domain) {
 		bool has_cast = false;
 		if (node->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 			for (auto &expression : node->expressions) {
@@ -34,17 +59,16 @@ unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const vector<Logi
 		D_ASSERT(node->expressions.size() == source_types.size());
 		// add the casts to the selection list
 		for (idx_t i = 0; i < target_types.size(); i++) {
-			if (source_types[i] != target_types[i]) {
+			if (needs_cast(i)) {
 				// differing types, have to add a cast
 				auto cur_alias = node->expressions[i]->GetAlias();
-				node->expressions[i] =
-				    BoundCastExpression::AddCastToType(context, std::move(node->expressions[i]), target_types[i]);
+				node->expressions[i] = add_cast(std::move(node->expressions[i]), i);
 				node->expressions[i]->SetAlias(cur_alias);
 			}
 		}
 		return op;
 	} else {
-		if (source_types == target_types) {
+		if (source_types == target_types && !takes_domain) {
 			return op;
 		}
 		// found a non-projection operator
@@ -58,9 +82,9 @@ unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(const vector<Logi
 		vector<unique_ptr<Expression>> select_list;
 		for (idx_t i = 0; i < target_types.size(); i++) {
 			unique_ptr<Expression> result = make_uniq<BoundColumnRefExpression>(source_types[i], setop_columns[i]);
-			if (source_types[i] != target_types[i]) {
+			if (needs_cast(i)) {
 				// add a cast only if the source and target types are not equivalent
-				result = BoundCastExpression::AddCastToType(context, std::move(result), target_types[i]);
+				result = add_cast(std::move(result), i);
 			}
 			select_list.push_back(std::move(result));
 		}

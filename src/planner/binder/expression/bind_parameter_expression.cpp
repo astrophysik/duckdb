@@ -4,6 +4,7 @@
 #include "duckdb/planner/expression/bound_constant_expression.hpp"
 #include "duckdb/planner/expression/bound_parameter_expression.hpp"
 #include "duckdb/planner/expression_binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/main/client_config.hpp"
 #include "duckdb/main/prepared_statement.hpp"
 
@@ -28,7 +29,7 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression &expr, idx_t dep
 			if (is_literal) {
 				return BindResult(std::move(constant));
 			}
-			auto cast = BoundCastExpression::AddCastToType(context, std::move(constant), return_type);
+			auto cast = DomainConstraints::AddCastToType(context, &binder, std::move(constant), return_type);
 			return BindResult(std::move(cast));
 		}
 	}
@@ -47,7 +48,8 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression &expr, idx_t dep
 	}
 
 	auto bound_parameter = parameters->BindParameterExpression(expr);
-	return BindResult(std::move(bound_parameter));
+	auto declared = bound_parameter->GetReturnType();
+	return BindResult(DomainConstraints::AddCheck(context, &binder, std::move(bound_parameter), declared));
 }
 
 } // namespace duckdb

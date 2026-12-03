@@ -1,4 +1,5 @@
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/parser/statement/merge_into_statement.hpp"
 #include "duckdb/parser/query_node/merge_query_node.hpp"
 #include "duckdb/parser/tableref.hpp"
@@ -173,6 +174,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			phys_idx++;
 		}
 		ComputeStoredGeneratedColumns(table, result->expressions);
+		DomainConstraints::AddChecks(context, this, table, result->expressions);
 		break;
 	}
 	case MergeActionType::MERGE_ERROR: {

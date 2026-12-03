@@ -2,6 +2,7 @@
 #include "duckdb/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/table_macro_catalog_entry.hpp"
+#include "duckdb/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "duckdb/function/builtin_function_lookup.hpp"
 #include "duckdb/parser/expression/columnref_expression.hpp"
 #include "duckdb/parser/expression/comparison_expression.hpp"
@@ -437,7 +438,8 @@ static vector<LogicalType> ReturnTypesOf(const BoundStatement &query, const vect
 	auto targets = query.types;
 	if (return_types.size() <= targets.size()) {
 		for (idx_t i = 0; i < return_types.size(); i++) {
-			if (MacroFunction::ResultNeedsCast(targets[i], return_types[i])) {
+			if (MacroFunction::ResultNeedsCast(targets[i], return_types[i]) ||
+			    TypeCatalogEntry::ContainsDomain(return_types[i])) {
 				targets[i] = return_types[i];
 			}
 		}

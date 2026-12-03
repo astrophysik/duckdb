@@ -11,6 +11,7 @@
 #include "duckdb/parser/query_node/select_node.hpp"
 #include "duckdb/parser/tableref/expressionlistref.hpp"
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/expression_binder/insert_binder.hpp"
 #include "duckdb/planner/operator/logical_insert.hpp"
 #include "duckdb/planner/operator/logical_get.hpp"
@@ -184,6 +185,7 @@ unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &insert
 		idx++;
 	}
 	ComputeStoredGeneratedColumns(table, select_list);
+	DomainConstraints::AddChecks(context, this, table, select_list);
 
 	bool can_inline_projection = root->type == LogicalOperatorType::LOGICAL_PROJECTION;
 	if (can_inline_projection) {

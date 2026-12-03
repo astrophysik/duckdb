@@ -5,6 +5,7 @@
 #include "duckdb/planner/expression/bound_parameter_expression.hpp"
 #include "duckdb/planner/expression_binder.hpp"
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 
 namespace duckdb {
 
@@ -42,16 +43,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	auto target_type = binder.BindLogicalType(expr.TargetType());
 	// the children have been successfully resolved
 	auto child = std::move(result.expression);
-	if (expr.IsTryCast()) {
-		if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
-			// no cast required: type matches
-			return BindResult(std::move(child));
-		}
-		child = BoundCastExpression::AddCastToType(context, std::move(child), target_type, true);
-	} else {
-		// otherwise add a cast to the target type
-		child = BoundCastExpression::AddCastToType(context, std::move(child), target_type);
-	}
+	child = DomainConstraints::AddCastToType(context, &binder, std::move(child), target_type, expr.IsTryCast());
 	return BindResult(std::move(child));
 }
 } // namespace duckdb

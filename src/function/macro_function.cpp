@@ -1,6 +1,7 @@
 #include "duckdb/function/macro_function.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/expression_binder.hpp"
 
 #include "duckdb/common/sql_identifier.hpp"
@@ -270,8 +271,8 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			positional_arg = make_uniq<CastExpression>(parameter_types[param_idx], std::move(positional_arg));
 			if (bound_arguments && bound_arguments->positional[param_idx]) {
 				auto &bound = bound_arguments->positional[param_idx];
-				bound =
-				    BoundCastExpression::AddCastToType(binder.context, std::move(bound), parameter_types[param_idx]);
+				bound = DomainConstraints::AddCastToType(binder.context, &binder, std::move(bound),
+				                                         parameter_types[param_idx]);
 			}
 		}
 	}
@@ -289,8 +290,8 @@ MacroBindResult MacroFunction::BindMacroFunction(
 				if (bound_arguments) {
 					auto bound = bound_arguments->named.find(param_name);
 					if (bound != bound_arguments->named.end()) {
-						bound->second = BoundCastExpression::AddCastToType(binder.context, std::move(bound->second),
-						                                                   parameter_types[param_idx]);
+						bound->second = DomainConstraints::AddCastToType(
+						    binder.context, &binder, std::move(bound->second), parameter_types[param_idx]);
 					}
 				}
 			}

@@ -76,6 +76,26 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 	return true;
 }
 
+static optional_idx GetOidProperty(const LogicalType &type, const char *name) {
+	auto info = type.GetExtensionInfo();
+	if (!info) {
+		return optional_idx();
+	}
+	auto entry = info->properties.find(name);
+	if (entry == info->properties.end()) {
+		return optional_idx();
+	}
+	return entry->second.GetValue<idx_t>();
+}
+
+optional_idx ExtensionTypeInfo::GetCatalogOid(const LogicalType &type) {
+	return GetOidProperty(type, CATALOG_OID_PROPERTY);
+}
+
+optional_idx ExtensionTypeInfo::GetBaseOid(const LogicalType &type) {
+	return GetOidProperty(type, BASE_OID_PROPERTY);
+}
+
 //===--------------------------------------------------------------------===//
 // Extra Type Info
 //===--------------------------------------------------------------------===//

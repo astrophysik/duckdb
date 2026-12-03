@@ -7,6 +7,7 @@
 #include "duckdb/parser/tableref/basetableref.hpp"
 #include "duckdb/parser/query_node/update_query_node.hpp"
 #include "duckdb/planner/binder.hpp"
+#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/tableref/bound_joinref.hpp"
 #include "duckdb/planner/constraints/bound_check_constraint.hpp"
 #include "duckdb/planner/expression/bound_columnref_expression.hpp"
@@ -84,6 +85,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, unique_ptr<LogicalOperator> &r
 		if (root) {
 			PlanSubqueries(bound_expr, root);
 		}
+		bound_expr = DomainConstraints::AddCheck(context, this, std::move(bound_expr), column.Type());
 		auto bound_type = bound_expr->GetReturnType();
 		auto expr_index = ColumnBinding::PushExpression(projection_expressions, std::move(bound_expr));
 		auto source_binding = ColumnBinding(proj_index, expr_index);
