@@ -122,6 +122,13 @@ LogicalType TypeCatalogEntry::WithoutDomain(const LogicalType &type) {
 	return type.WithExtensionInfo(std::move(info));
 }
 
+LogicalType TypeCatalogEntry::StripDomains(const LogicalType &type) {
+	if (!ContainsDomain(type)) {
+		return type;
+	}
+	return TypeVisitor::VisitReplace(type, [](const LogicalType &element) { return WithoutDomain(element); });
+}
+
 bool TypeCatalogEntry::ContainsDomain(const LogicalType &type) {
 	return TypeVisitor::Contains(
 	    type, [](const LogicalType &element) { return ExtensionTypeInfo::GetBaseOid(element).IsValid(); });

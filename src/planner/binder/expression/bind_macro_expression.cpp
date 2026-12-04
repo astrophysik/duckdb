@@ -4,9 +4,7 @@
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
-#include "duckdb/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "duckdb/planner/binder.hpp"
-#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/parser/expression/columnref_expression.hpp"
 #include "duckdb/catalog/entry_lookup_info.hpp"
@@ -1719,10 +1717,8 @@ BindResult ExpressionBinder::BindMacro(FunctionExpression &function, ScalarMacro
 	}
 	if (!macro_def.return_types.empty()) {
 		auto declared = macro_def.ResultType();
-		if (MacroFunction::ResultNeedsCast(result.expression->GetReturnType(), declared) ||
-		    TypeCatalogEntry::ContainsDomain(declared)) {
-			result.expression =
-			    DomainConstraints::AddCastToType(context, &binder, std::move(result.expression), declared);
+		if (MacroFunction::ResultNeedsCast(result.expression->GetReturnType(), declared)) {
+			result.expression = BoundCastExpression::AddCastToType(context, std::move(result.expression), declared);
 		}
 	}
 	if (constant_candidate && result.expression->IsFoldable() && !result.expression->IsVolatile()) {

@@ -1,5 +1,4 @@
 #include "duckdb/catalog/catalog_entry/duck_table_entry.hpp"
-#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/logging/log_manager.hpp"
 #include "duckdb/catalog/catalog_entry/duck_index_entry.hpp"
 #include "duckdb/catalog/catalog_entry/schema_catalog_entry.hpp"
@@ -1279,8 +1278,6 @@ unique_ptr<CatalogEntry> DuckTableEntry::ChangeColumnType(ClientContext &context
 	if (info.target_type == LogicalType::UNKNOWN) {
 		info.target_type = bound_expression->GetReturnType();
 	}
-	bound_expression =
-	    DomainConstraints::AddCheck(context, binder.get(), std::move(bound_expression), info.target_type);
 
 	// Check if type is supported in this database version
 	CheckTypeIsSupported(info.target_type, catalog.GetAttached());

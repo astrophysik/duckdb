@@ -15,10 +15,19 @@ namespace duckdb {
 // Extension Type Info
 //===--------------------------------------------------------------------===//
 
+static bool HasBaseOid(optional_ptr<ExtensionTypeInfo> info) {
+	return info && info->properties.contains(ExtensionTypeInfo::BASE_OID_PROPERTY);
+}
+
 bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr<ExtensionTypeInfo> rhs) {
 	// Either both are null, or both are the same, so they are equal
 	if (lhs.get() == rhs.get()) {
 		return true;
+	}
+	// A domain never equals a type that is not a domain, its base type included, so a value that takes a domain
+	// type is cast to it
+	if (HasBaseOid(lhs) != HasBaseOid(rhs)) {
+		return false;
 	}
 	// If one is null, then we cant compare them
 	if (lhs == nullptr || rhs == nullptr) {

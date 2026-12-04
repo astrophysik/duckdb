@@ -2,7 +2,6 @@
 #include "duckdb/parser/expression/cast_expression.hpp"
 #include "duckdb/parser/keyword_helper.hpp"
 #include "duckdb/planner/binder.hpp"
-#include "duckdb/planner/domain_constraints.hpp"
 #include "duckdb/planner/constraints/list.hpp"
 #include "duckdb/planner/expression/bound_cast_expression.hpp"
 #include "duckdb/planner/expression/bound_constant_expression.hpp"
@@ -364,10 +363,15 @@ void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &inf
 	}
 }
 
+//! What a column of a domain without a DEFAULT of its own takes: the DEFAULT of its domain, as PostgreSQL's
+//! get_typdefault, or else a NULL cast to the domain, which a NOT NULL domain rejects; null for any other column
 static unique_ptr<ParsedExpression> DomainDefaultValue(ClientContext &context, const LogicalType &type) {
 	auto domain = TypeCatalogEntry::TryGetDomain(context, type);
-	if (!domain || !domain->domain_info->default_value) {
+	if (!domain) {
 		return nullptr;
+	}
+	if (!domain->domain_info->default_value) {
+		return make_uniq<CastExpression>(type, ConstantExpression::Null());
 	}
 	return QualifySchemaExpression(context, domain->ParentSchema(context), domain->domain_info->default_value->Copy());
 }
@@ -793,7 +797,6 @@ void Binder::BindDefaultValues(const ColumnList &columns, vector<unique_ptr<Expr
 			// no default value specified: push a default value of constant null
 			bound_default = make_uniq<BoundConstantExpression>(Value(column.Type()));
 		}
-		bound_default = DomainConstraints::AddCheck(context, this, std::move(bound_default), column.Type());
 		bound_defaults.push_back(std::move(bound_default));
 	}
 }

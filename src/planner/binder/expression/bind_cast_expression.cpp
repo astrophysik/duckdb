@@ -1,3 +1,4 @@
+#include "duckdb/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "duckdb/function/cast/cast_function_set.hpp"
 #include "duckdb/function/function.hpp"
 #include "duckdb/parser/expression/cast_expression.hpp"
@@ -5,7 +6,6 @@
 #include "duckdb/planner/expression/bound_parameter_expression.hpp"
 #include "duckdb/planner/expression_binder.hpp"
 #include "duckdb/planner/binder.hpp"
-#include "duckdb/planner/domain_constraints.hpp"
 
 namespace duckdb {
 
@@ -43,7 +43,22 @@ BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	auto target_type = binder.BindLogicalType(expr.TargetType());
 	// the children have been successfully resolved
 	auto child = std::move(result.expression);
-	child = DomainConstraints::AddCastToType(context, &binder, std::move(child), target_type, expr.IsTryCast());
+	if (expr.IsTryCast()) {
+		if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
+			// no cast required: type matches
+			return BindResult(std::move(child));
+		}
+		child = BoundCastExpression::AddCastToType(context, std::move(child), target_type, true);
+		// TRY_CAST makes NULL of a value a domain rejects, which is no value of the domain, so its result has the base
+		// type, and a column of the domain checks it when it is stored
+		auto value_type = TypeCatalogEntry::StripDomains(target_type);
+		if (value_type != target_type) {
+			child = BoundCastExpression::AddCastToType(context, std::move(child), value_type);
+		}
+	} else {
+		// otherwise add a cast to the target type
+		child = BoundCastExpression::AddCastToType(context, std::move(child), target_type);
+	}
 	return BindResult(std::move(child));
 }
 } // namespace duckdb
