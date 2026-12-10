@@ -34,15 +34,9 @@ unique_ptr<LogicalOperator> DuckCatalog::BindAlterAddIndex(Binder &binder, Table
 	                                    std::move(alter_info));
 }
 
-BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry,
-                                         unique_ptr<AlterInfo> alter_info) {
-	if (entry.type != CatalogType::TABLE_ENTRY) {
-		throw BinderException("Cannot execute the `ALTER TABLE` statement on `%s`, only `Table` entries are accepted.",
-		                      CatalogTypeToString(entry.type));
-	}
-	auto &table_info = alter_info->Cast<AlterTableInfo>();
+unique_ptr<LogicalOperator> Binder::BindAlterAddIndex(TableCatalogEntry &table, unique_ptr<AlterTableInfo> alter_info) {
+	auto &table_info = *alter_info;
 	auto &constraint_info = table_info.Cast<AddConstraintInfo>();
-	auto &table = entry.Cast<TableCatalogEntry>();
 	auto &column_list = table.GetColumns();
 
 	auto bound_constraint =
@@ -83,10 +77,16 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	auto &get = bound_table.plan->Cast<LogicalGet>();
 	get.names = StringsToIdentifiers(column_list.GetColumnNames());
 
-	auto alter_table_info = unique_ptr_cast<AlterInfo, AlterTableInfo>(std::move(alter_info));
-	result.plan = table.catalog.BindAlterAddIndex(*this, table, std::move(bound_table.plan),
-	                                              std::move(create_index_info), std::move(alter_table_info));
-	return std::move(result);
+	return table.catalog.BindAlterAddIndex(*this, table, std::move(bound_table.plan), std::move(create_index_info),
+	                                       std::move(alter_info));
+}
+
+static bool AddsConstraint(const AlterInfo &info) {
+	if (info.type != AlterType::ALTER_TABLE) {
+		return false;
+	}
+	const auto type = info.Cast<AlterTableInfo>().alter_table_type;
+	return type == AlterTableType::ADD_CONSTRAINT || type == AlterTableType::SET_NOT_NULL;
 }
 
 static void BindAlterTypes(Binder &binder, AlterStatement &stmt) {
@@ -351,12 +351,23 @@ BoundStatement Binder::Bind(AlterStatement &stmt) {
 	    catalog.GetName(), entry->ParentSchemaPath(catalog.GetCatalogTransaction(context)),
 	    stmt.info->GetQualifiedName().Name()));
 
-	if (!stmt.info->IsAddUniqueConstraint()) {
+	if (!AddsConstraint(*stmt.info)) {
 		result.plan = make_uniq<LogicalAlter>(std::move(stmt.info));
 		return result;
 	}
-
-	return BindAlterAddIndex(result, *entry, std::move(stmt.info));
+	if (entry->type != CatalogType::TABLE_ENTRY) {
+		if (stmt.info->IsAddUniqueConstraint()) {
+			throw BinderException(
+			    "Cannot execute the `ALTER TABLE` statement on `%s`, only `Table` entries are accepted.",
+			    CatalogTypeToString(entry->type));
+		}
+		result.plan = make_uniq<LogicalAlter>(std::move(stmt.info));
+		return result;
+	}
+	auto &table = entry->Cast<TableCatalogEntry>();
+	result.plan = table.catalog.BindAlterConstraint(*this, table,
+	                                                unique_ptr_cast<AlterInfo, AlterTableInfo>(std::move(stmt.info)));
+	return result;
 }
 
 } // namespace duckdb

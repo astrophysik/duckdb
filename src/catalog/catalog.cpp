@@ -38,6 +38,7 @@
 #include "duckdb/planner/parsed_data/bound_create_table_info.hpp"
 #include "duckdb/planner/binder.hpp"
 #include "duckdb/planner/expression_binder/index_binder.hpp"
+#include "duckdb/planner/operator/logical_alter.hpp"
 #include "duckdb/catalog/default/default_types.hpp"
 #include "duckdb/main/extension_entries.hpp"
 #include "duckdb/main/connection.hpp"
@@ -400,6 +401,19 @@ unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, TableCata
                                                        unique_ptr<CreateIndexInfo> create_info,
                                                        unique_ptr<AlterTableInfo> alter_info) {
 	throw NotImplementedException("BindAlterAddIndex not supported by this catalog");
+}
+
+unique_ptr<LogicalOperator> Catalog::BindAlterConstraint(Binder &binder, TableCatalogEntry &table,
+                                                         unique_ptr<AlterTableInfo> info) {
+	if (info->IsAddUniqueConstraint()) {
+		return binder.BindAlterAddIndex(table, std::move(info));
+	}
+	return make_uniq<LogicalAlter>(unique_ptr<AlterInfo>(std::move(info)));
+}
+
+PhysicalOperator &Catalog::PlanAlter(ClientContext &context, PhysicalPlanGenerator &planner, LogicalAlter &op,
+                                     PhysicalOperator &plan) {
+	throw InternalException("PlanAlter not supported by this catalog");
 }
 
 unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, unique_ptr<QueryNode> node) {
